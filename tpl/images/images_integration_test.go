@@ -14,6 +14,7 @@
 package images_test
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -116,6 +117,53 @@ disableKinds = ['page','rss','section','sitemap','taxonomy','term']
 
 	b, err = hugolib.TestE(t, files)
 	b.Assert(err.Error(), qt.Contains, "cannot encode an empty string")
+}
+
+func TestQRSVG(t *testing.T) {
+	t.Parallel()
+
+	files := `
+-- hugo.toml --
+disableKinds = ['page','rss','section','sitemap','taxonomy','term']
+-- layouts/home.html --
+{{- $text := "https://gohugo.io" }}
+{{- with images.QR $text (dict "format" "svg" "level" "high" "scale" 2 "targetDir" "foo/bar" "fgColor" "#000080" "bgColor" "#ffffff00") }}
+<div data-id="svg" data-media="{{ .MediaType.Type }}" data-is-img="{{ reflect.IsImageResource . }}" data-is-meta="{{ reflect.IsImageResourceWithMeta . }}" data-src="{{ .RelPermalink }}">{{ .Content | safeHTML }}</div>
+{{- end }}
+{{- with images.QR $text (dict "format" "svg" "bgColor" "#ffff0040" "fgColor" "#00008080") }}
+<div data-id="alpha" data-src="{{ .RelPermalink }}">{{ .Content | safeHTML }}</div>
+{{- end }}
+{{- with images.QR $text (dict "format" "") }}
+<div data-id="default" data-media="{{ .MediaType.Type }}" data-src="{{ .RelPermalink }}"></div>
+{{- end }}
+{{- with images.QR $text (dict "format" "png") }}
+<div data-id="png" data-media="{{ .MediaType.Type }}" data-src="{{ .RelPermalink }}"></div>
+{{- end }}
+`
+
+	b := hugolib.Test(t, files)
+	b.AssertFileContent(
+		"public/index.html",
+		`data-id="svg" data-media="image/svg&#43;xml" data-is-img="true" data-is-meta="false" data-src="/foo/bar/qr_`,
+		`.svg"`,
+		`<svg xmlns="http://www.w3.org/2000/svg" width="74" height="74" viewBox="0 0 37 37" shape-rendering="crispEdges"><path fill="none" stroke="#000080" d="M`,
+		`fill="#ff0" fill-opacity="0.251"`,
+		`stroke="#000080" stroke-opacity="0.502"`,
+		`data-id="default" data-media="image/png"`,
+		`data-id="png" data-media="image/png"`,
+		`.png"`,
+	)
+
+	svgPathRe := regexp.MustCompile(`data-id="svg"[^>]*data-src="/(foo/bar/qr_[^"]+\.svg)"`)
+	m := svgPathRe.FindStringSubmatch(b.FileContent("public/index.html"))
+	b.Assert(m, qt.HasLen, 2)
+	b.AssertFileContent("public/"+m[1], `<svg xmlns="http://www.w3.org/2000/svg" width="74" height="74" viewBox="0 0 37 37" shape-rendering="crispEdges"><path fill="none" stroke="#000080" d="M`)
+
+	b, err := hugolib.TestE(t, strings.ReplaceAll(files, `"format" ""`, `"format" "gif"`))
+	b.Assert(err.Error(), qt.Contains, "format must be one of png or svg")
+
+	b, err = hugolib.TestE(t, strings.ReplaceAll(files, `"scale" 2`, `"scale" 1`))
+	b.Assert(err.Error(), qt.Contains, "scale must be an integer greater than or equal to 2")
 }
 
 func TestImagesGoldenFuncs(t *testing.T) {

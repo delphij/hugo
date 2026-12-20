@@ -14,6 +14,7 @@
 package tplimpl_test
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -314,6 +315,51 @@ https://gohugo.io"
 		`<img src="/qr_3ecfd7dbbd40fa2.png" width="132" height="132">`,
 		`<img src="/qr_30c639d4c1717d9.png" width="132" height="132">`,
 	)
+}
+
+func TestQRShortcodeSVG(t *testing.T) {
+	t.Parallel()
+
+	files := `
+-- hugo.toml --
+disableKinds = ['page','rss','section','sitemap','taxonomy','term']
+-- layouts/home.html --
+{{ .Content }}
+-- content/_index.md --
+---
+title: home
+---
+{{< qr text="https://gohugo.io" format="svg" alt="QR SVG" class="qr-svg" fgColor="#000080" bgColor="#ffffff00" />}}
+
+{{< qr text="https://gohugo.io" />}}
+
+{{< qr text="https://gohugo.io" format="png" />}}
+`
+
+	b := hugolib.Test(t, files)
+	html := b.FileContent("public/index.html")
+	b.AssertFileContent("public/index.html",
+		`<img src="/qr_`,
+		`.svg" width="132" height="132" alt="QR SVG" class="qr-svg">`,
+		`width="132" height="132">`,
+	)
+
+	pngRe := regexp.MustCompile(`<img src="(/qr_[^"]+\.png)" width="132" height="132">`)
+	pngMatches := pngRe.FindAllStringSubmatch(html, -1)
+	b.Assert(pngMatches, qt.HasLen, 2)
+	b.Assert(pngMatches[1][1], qt.Equals, pngMatches[0][1])
+
+	svgRe := regexp.MustCompile(`<img src="/(qr_[^"]+\.svg)" width="132" height="132" alt="QR SVG" class="qr-svg">`)
+	svgMatch := svgRe.FindStringSubmatch(html)
+	b.Assert(svgMatch, qt.HasLen, 2)
+	svgContent := b.FileContent("public/" + svgMatch[1])
+	b.Assert(svgContent, qt.Contains, `<svg xmlns="http://www.w3.org/2000/svg"`)
+	b.Assert(svgContent, qt.Contains, `stroke="#000080"`)
+	b.Assert(strings.Contains(svgContent, `<path fill="#`), qt.IsFalse)
+
+	b, err := hugolib.TestE(t, strings.ReplaceAll(files, `format="svg"`, `format="gif"`))
+	b.Assert(err, qt.IsNotNil)
+	b.AssertLogContains(`The "format" argument passed to the "qr" shortcode must be one of png or svg.`)
 }
 
 func TestRefShortcode(t *testing.T) {

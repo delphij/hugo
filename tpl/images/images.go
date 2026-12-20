@@ -129,6 +129,7 @@ func (ns *Namespace) QR(args ...any) (images.ImageResource, error) {
 	const (
 		qrDefaultErrorCorrectionLevel = "medium"
 		qrDefaultScale                = 4
+		qrDefaultFormat               = "png"
 	)
 
 	opts := struct {
@@ -137,9 +138,11 @@ func (ns *Namespace) QR(args ...any) (images.ImageResource, error) {
 		TargetDir string // target directory relative to publishDir
 		FgColor   any    // foreground color as a hex string or a Color; nil or empty means black
 		BgColor   any    // background color as a hex string or a Color; nil or empty means white
+		Format    string // output format; one of png or svg
 	}{
-		Level: qrDefaultErrorCorrectionLevel,
-		Scale: qrDefaultScale,
+		Level:  qrDefaultErrorCorrectionLevel,
+		Scale:  qrDefaultScale,
+		Format: qrDefaultFormat,
 	}
 
 	if len(args) == 0 || len(args) > 2 {
@@ -174,6 +177,13 @@ func (ns *Namespace) QR(args ...any) (images.ImageResource, error) {
 		return nil, errors.New("scale must be an integer greater than or equal to 2")
 	}
 
+	if opts.Format == "" {
+		opts.Format = qrDefaultFormat
+	}
+	if opts.Format != "png" && opts.Format != "svg" {
+		return nil, errors.New("format must be one of png or svg")
+	}
+
 	fgColor, err := qrColor("fgColor", opts.FgColor)
 	if err != nil {
 		return nil, err
@@ -183,7 +193,7 @@ func (ns *Namespace) QR(args ...any) (images.ImageResource, error) {
 		return nil, err
 	}
 
-	targetPath := path.Join(opts.TargetDir, fmt.Sprintf("qr_%s.png", hashing.HashStringHex(text, optsm)))
+	targetPath := path.Join(opts.TargetDir, fmt.Sprintf("qr_%s.%s", hashing.HashStringHex(text, optsm), opts.Format))
 
 	r, err := ns.createClient.FromOpts(
 		create.Options{
@@ -194,9 +204,14 @@ func (ns *Namespace) QR(args ...any) (images.ImageResource, error) {
 				if err != nil {
 					return nil, err
 				}
-				png := code.PNG()
+				var content []byte
+				if opts.Format == "svg" {
+					content = qrSVG(code)
+				} else {
+					content = code.PNG()
+				}
 				return func() (hugio.ReadSeekCloser, error) {
-					return hugio.NewReadSeekerNoOpCloserFromBytes(png), nil
+					return hugio.NewReadSeekerNoOpCloserFromBytes(content), nil
 				}, nil
 			},
 		},
